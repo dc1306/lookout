@@ -39,8 +39,6 @@ async function fromJSearch(p, city, key) {
     page: '1', num_pages: '1', country: 'in', date_posted: date,
   });
   if (p.mode === 'Remote') q.set('work_from_home', 'true');
-  const req = { 'under 1 year': 'no_experience,under_3_years_experience', '1 to 2 years': 'under_3_years_experience' }[p.exp] || (p.exp ? 'more_than_3_years_experience' : '');
-  if (req) q.set('job_requirements', req);
   const d = await getJSON('https://jsearch.p.rapidapi.com/search?' + q, {
     headers: { 'x-rapidapi-key': key, 'x-rapidapi-host': 'jsearch.p.rapidapi.com' },
   });
@@ -120,7 +118,8 @@ function score(j, p) {
   const seniorTitle = /\b(senior|sr\.?|lead|principal|staff|manager|head|director|vp|architect)\b|\b(ii|iii|iv|2|3)\b/i.test(j.title);
   const juniorTitle = /\b(intern|internship|trainee|fresher|junior|jr\.?|entry|graduate|apprentice)\b/i.test(j.title);
   const levelHit = junior ? (seniorTitle ? 0.15 : juniorTitle ? 1 : 0.8) : senior ? (juniorTitle ? 0.2 : seniorTitle ? 1 : 0.7) : (juniorTitle ? 0.6 : 1);
-  const fit = Math.round(100 * (0.5 * titleHit + 0.25 * levelHit + 0.15 * skillHit + 0.1 * modeHit));
+  let fit = Math.round(100 * (0.5 * titleHit + 0.25 * levelHit + 0.15 * skillHit + 0.1 * modeHit));
+  if (levelHit < 0.5) fit = Math.min(fit, 45); // clear level mismatch is never a good fit
   const why = levelHit < 0.5 ? (junior ? 'Asks for more experience than you have' : 'Looks junior for your experience')
     : found.length ? 'Mentions ' + found.slice(0, 3).join(', ')
     : titleHit === 1 && levelHit === 1 ? 'Title and level match you' : titleHit === 1 ? 'Title matches what you do' : '';
@@ -163,7 +162,12 @@ export default async function handler(req, res) {
     const name = tasks[i][0];
     status[name] = status[name] || { name, ok: false, count: 0, error: '' };
     if (r.status === 'fulfilled') { status[name].ok = true; status[name].count += r.value.length; all = all.concat(r.value); }
-    else if (!status[name].ok) status[name].error = /429|quota|limit/i.test(String(r.reason)) ? 'Monthly limit reached' : 'Unavailable right now';
+    else if (!status[name].ok) {
+      const msg = String(r.reason && r.reason.message || r.reason);
+      console.error(name, msg); // visible in Vercel > Logs
+      const code = (/HTTP (\d{3})/.exec(msg) || [])[1];
+      status[name].error = /429|quota|limit/i.test(msg) ? 'Monthly limit reached' : code === '401' || code === '403' ? 'Key not accepted' : 'Unavailable right now' + (code ? ' (' + code + ')' : '');
+    }
   });
 
   // Drop jobs without a link, de-duplicate by link and by title + company.
