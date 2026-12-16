@@ -9,6 +9,8 @@ const dayStr = d => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'nume
 const clean = (s, n = 200) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 const httpsOnly = u => (typeof u === 'string' && /^https:\/\//i.test(u) ? u : '');
 
+export const config = { maxDuration: 30 };
+
 async function getJSON(url, opts = {}, ms = 12000) {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), ms);
@@ -45,7 +47,7 @@ async function fromJSearch(p, city, key) {
     try {
       d = await getJSON('https://jsearch.p.rapidapi.com' + path + '?' + q, {
         headers: { 'x-rapidapi-key': key, 'x-rapidapi-host': 'jsearch.p.rapidapi.com' },
-      });
+      }, 22000);
       break;
     } catch (e) { lastErr = e; if (!/HTTP 404/.test(String(e.message))) throw e; }
   }
@@ -72,7 +74,7 @@ async function fromSerpApi(p, city, key) {
     location: city ? city + ', India' : 'India', gl: 'in', hl: 'en', api_key: key,
   });
   if (p.mode === 'Remote') q.set('ltype', '1');
-  const d = await getJSON('https://serpapi.com/search.json?' + q);
+  const d = await getJSON('https://serpapi.com/search.json?' + q, {}, 20000);
   if (d.error && !/hasn't returned any results/i.test(d.error)) throw new Error(d.error);
   return (d.jobs_results || []).map(j => {
     const ex = j.detected_extensions || {};
@@ -176,7 +178,9 @@ export default async function handler(req, res) {
       const msg = String(r.reason && r.reason.message || r.reason);
       console.error(name, msg); // visible in Vercel > Logs
       const code = (/HTTP (\d{3})/.exec(msg) || [])[1];
-      status[name].error = /429|quota|limit/i.test(msg) ? 'Monthly limit reached' : code === '401' || code === '403' ? 'Key not accepted' : 'Unavailable right now' + (code ? ' (' + code + ')' : '');
+      const timedOut = /abort/i.test(msg) || (r.reason && r.reason.name === 'AbortError');
+      status[name].error = timedOut ? 'Took too long, try again' : /429|quota|limit/i.test(msg) ? 'Monthly limit reached'
+        : code === '401' || code === '403' ? 'Key not accepted' : code ? 'Unavailable (' + code + ')' : 'Unavailable: ' + msg.slice(0, 60);
     }
   });
 
