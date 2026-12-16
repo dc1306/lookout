@@ -39,10 +39,12 @@ async function fromJSearch(p, city, key) {
     page: '1', num_pages: '1', country: 'in', date_posted: date,
   });
   if (p.mode === 'Remote') q.set('work_from_home', 'true');
+  const req = { 'under 1 year': 'no_experience,under_3_years_experience', '1 to 2 years': 'under_3_years_experience' }[p.exp] || (p.exp ? 'more_than_3_years_experience' : '');
+  if (req) q.set('job_requirements', req);
   const d = await getJSON('https://jsearch.p.rapidapi.com/search?' + q, {
     headers: { 'x-rapidapi-key': key, 'x-rapidapi-host': 'jsearch.p.rapidapi.com' },
   });
-  return (d.data || []).map(j => ({
+  return (d.data || []).filter(j => !j.job_country || j.job_country === 'IN').map(j => ({
     title: clean(j.job_title, 120),
     company: clean(j.employer_name, 80),
     location: clean([j.job_city, j.job_state].filter(Boolean).join(', ') || (j.job_is_remote ? 'Remote' : j.job_country), 80),
@@ -114,16 +116,21 @@ function score(j, p) {
   const skillHit = skills.length ? found.length / skills.length : 0.5;
   const modeHit = !p.mode ? 1 : p.mode === 'Remote' ? (/remote|work from home|wfh/.test(body) ? 1 : 0.3)
     : p.mode === 'Hybrid' ? (/hybrid/.test(body) ? 1 : 0.5) : 0.8;
-  const fit = Math.round(100 * (0.6 * titleHit + 0.3 * skillHit + 0.1 * modeHit));
-  const why = found.length ? 'Mentions ' + found.slice(0, 3).join(', ')
-    : titleHit === 1 ? 'Title matches what you do' : '';
+  const junior = ['under 1 year', '1 to 2 years'].includes(p.exp), senior = ['6 to 10 years', 'over 10 years'].includes(p.exp);
+  const seniorTitle = /\b(senior|sr\.?|lead|principal|staff|manager|head|director|vp|architect)\b|\b(ii|iii|iv|2|3)\b/i.test(j.title);
+  const juniorTitle = /\b(intern|internship|trainee|fresher|junior|jr\.?|entry|graduate|apprentice)\b/i.test(j.title);
+  const levelHit = junior ? (seniorTitle ? 0.15 : juniorTitle ? 1 : 0.8) : senior ? (juniorTitle ? 0.2 : seniorTitle ? 1 : 0.7) : (juniorTitle ? 0.6 : 1);
+  const fit = Math.round(100 * (0.5 * titleHit + 0.25 * levelHit + 0.15 * skillHit + 0.1 * modeHit));
+  const why = levelHit < 0.5 ? (junior ? 'Asks for more experience than you have' : 'Looks junior for your experience')
+    : found.length ? 'Mentions ' + found.slice(0, 3).join(', ')
+    : titleHit === 1 && levelHit === 1 ? 'Title and level match you' : titleHit === 1 ? 'Title matches what you do' : '';
   return { fit, why };
 }
 
 function readInput(req) {
   const q = req.query || {};
   const list = v => (Array.isArray(v) ? v.join(',') : String(v || '')).split(',');
-  return { role: q.role, skills: list(q.skills), cities: list(q.cities), mode: q.mode || '', days: q.days };
+  return { role: q.role, exp: q.exp, skills: list(q.skills), cities: list(q.cities), mode: q.mode || '', days: q.days };
 }
 
 export default async function handler(req, res) {
@@ -131,6 +138,7 @@ export default async function handler(req, res) {
   const b = readInput(req);
   const p = {
     role: clean(b.role, 80),
+    exp: ['under 1 year', '1 to 2 years', '3 to 5 years', '6 to 10 years', 'over 10 years'].includes(b.exp) ? b.exp : '',
     skills: Array.isArray(b.skills) ? b.skills.map(s => clean(s, 40)).filter(Boolean).slice(0, 8) : [],
     cities: Array.isArray(b.cities) ? b.cities.map(s => clean(s, 40)).filter(Boolean).slice(0, 6) : [],
     mode: ['', 'Office', 'Hybrid', 'Remote'].includes(b.mode) ? b.mode : '',
@@ -166,10 +174,9 @@ export default async function handler(req, res) {
     if (seenUrl.has(j.url) || seenKey.has(k)) return false;
     seenUrl.add(j.url); seenKey.add(k); return true;
   }).filter(j => {
-    if (!j.posted) return true;
-    const age = Math.round((today - new Date(j.posted)) / 864e5);
-    return age <= Math.max(p.days, 7) + 1; // keep a little slack, the page shows the real age
-  }).map(j => { const s = score(j, p); const { text, ...rest } = j; return { ...rest, ...s }; })
+    if (!j.posted) return true; // kept, shown as "Date not shown" at the end
+    return Math.round((today - new Date(j.posted)) / 864e5) <= p.days;
+  }).filter(j => p.mode === 'Remote' || !/^(anywhere|worldwide)$/i.test(j.location.trim())).map(j => { const s = score(j, p); const { text, ...rest } = j; return { ...rest, ...s }; })
     .sort((a, b) => (b.posted || '0').localeCompare(a.posted || '0') || b.fit - a.fit)
     .slice(0, 40);
 

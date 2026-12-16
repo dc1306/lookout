@@ -394,7 +394,7 @@ function visible(){
   return r;
 }
 function drawList(anim){const v=visible();$('list').innerHTML=v.length?v.map(([j,i],k)=>jobHtml(j,i,'r',anim,k)).join(''):'<div class="empty glass"><b>No matches</b>Clear the filter to see all openings.</div>'}
-function cityOf(j){return(j.location||'').split(/[,/(]/)[0].trim()}
+function cityOf(j){const c=(j.location||'').split(/[,/(]/)[0].trim();return /^(india|anywhere|remote|worldwide|work from home)$/i.test(c)?'':c}
 function bars(obj){const e=Object.entries(obj).sort((a,b)=>b[1]-a[1]).slice(0,5),mx=e.length?e[0][1]:1;return e.map(([k,v])=>'<div class="bar"><span>'+esc(k)+'</span><i style="width:'+Math.round(v/mx*100)+'%"></i><b>'+v+'</b></div>').join('')}
 function countUp(el,to){if(reduce){el.textContent=to;return}const t0=performance.now();const f=t=>{const p=Math.min(1,(t-t0)/800);el.textContent=Math.round(to*(1-(1-p)**3));if(p<1)requestAnimationFrame(f)};requestAnimationFrame(f)}
 function drawBento(){
@@ -445,7 +445,7 @@ async function search(){
   ctrl=new AbortController();const t0=Date.now();
   timer=setInterval(()=>say('Searching… '+Math.round((Date.now()-t0)/1000)+' s'),1000);
   try{
-    const qs=new URLSearchParams({role:st.role,skills:st.skills.join(','),cities:st.cities.join(','),mode:st.mode,days:String(st.days)});
+    const qs=new URLSearchParams({role:st.role,exp:st.exp,skills:st.skills.join(','),cities:st.cities.join(','),mode:st.mode,days:String(st.days)});
     const r=await fetch('/api/search?'+qs,{signal:ctrl.signal});
     const d=await r.json().catch(()=>({}));
     if(!r.ok)throw new Error(d.error||('HTTP '+r.status));
