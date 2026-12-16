@@ -394,7 +394,8 @@ function visible(){
   return r;
 }
 function drawList(anim){const v=visible();$('list').innerHTML=v.length?v.map(([j,i],k)=>jobHtml(j,i,'r',anim,k)).join(''):'<div class="empty glass"><b>No matches</b>Clear the filter to see all openings.</div>'}
-function cityOf(j){const c=(j.location||'').split(/[,/(]/)[0].trim();return /^(india|anywhere|remote|worldwide|work from home)$/i.test(c)?'':c}
+const STATES=/^(andhra pradesh|arunachal pradesh|assam|bihar|chhattisgarh|goa|gujarat|haryana|himachal pradesh|jharkhand|karnataka|kerala|madhya pradesh|maharashtra|manipur|meghalaya|mizoram|nagaland|odisha|punjab|rajasthan|sikkim|tamil nadu|telangana|tripura|uttar pradesh|uttarakhand|west bengal)$/i;
+function cityOf(j){const c=(j.location||'').split(/[,/(]/)[0].trim();return /^(in|india|anywhere|remote|worldwide|work from home)$/i.test(c)||STATES.test(c)?'':c}
 function bars(obj){const e=Object.entries(obj).sort((a,b)=>b[1]-a[1]).slice(0,5),mx=e.length?e[0][1]:1;return e.map(([k,v])=>'<div class="bar"><span>'+esc(k)+'</span><i style="width:'+Math.round(v/mx*100)+'%"></i><b>'+v+'</b></div>').join('')}
 function countUp(el,to){if(reduce){el.textContent=to;return}const t0=performance.now();const f=t=>{const p=Math.min(1,(t-t0)/800);el.textContent=Math.round(to*(1-(1-p)**3));if(p<1)requestAnimationFrame(f)};requestAnimationFrame(f)}
 function drawBento(){

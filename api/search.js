@@ -57,7 +57,7 @@ async function fromJSearch(p, city, key) {
   return list.filter(j => !j.job_country || j.job_country === 'IN').map(j => ({
     title: clean(j.job_title, 120),
     company: clean(j.employer_name, 80),
-    location: clean([j.job_city, j.job_state].filter(Boolean).join(', ') || (j.job_is_remote ? 'Remote' : j.job_country), 80),
+    location: clean(j.job_city ? [j.job_city, j.job_state].filter(Boolean).join(', ') : (j.job_is_remote ? 'Remote' : j.job_state || 'India'), 80),
     posted: j.job_posted_at_timestamp ? dayStr(new Date(j.job_posted_at_timestamp * 1000))
       : j.job_posted_at_datetime_utc ? dayStr(new Date(j.job_posted_at_datetime_utc)) : null,
     source: clean(j.job_publisher || 'JSearch', 40),
@@ -129,10 +129,18 @@ function score(j, p) {
   const junior = ['under 1 year', '1 to 2 years'].includes(p.exp), senior = ['6 to 10 years', 'over 10 years'].includes(p.exp);
   const seniorTitle = /\b(senior|sr\.?|lead|principal|staff|manager|head|director|vp|architect)\b|\b(ii|iii|iv|2|3)\b/i.test(j.title);
   const juniorTitle = /\b(intern|internship|trainee|fresher|junior|jr\.?|entry|graduate|apprentice)\b/i.test(j.title);
-  const levelHit = junior ? (seniorTitle ? 0.15 : juniorTitle ? 1 : 0.8) : senior ? (juniorTitle ? 0.2 : seniorTitle ? 1 : 0.7) : (juniorTitle ? 0.6 : 1);
+  // Years asked for, from the title first, then from the description.
+  const yt = /(\d{1,2})\s*\+?\s*(?:-|to|–)?\s*\d{0,2}\s*(?:years?|yrs?)\b/i.exec(j.title)
+    || /(\d{1,2})\s*\+?\s*(?:-|to|–)?\s*\d{0,2}\s*(?:years?|yrs?)\s+(?:of\s+)?(?:relevant\s+|work\s+|professional\s+|industry\s+)?experience/i.exec(j.text);
+  const need = yt ? +yt[1] : null;
+  const allowed = { 'under 1 year': 1, '1 to 2 years': 2, '3 to 5 years': 5, '6 to 10 years': 10, 'over 10 years': 40 }[p.exp];
+  const tooMuch = need !== null && allowed !== undefined && need > allowed + 1;
+  let levelHit = junior ? (seniorTitle ? 0.15 : juniorTitle ? 1 : 0.8) : senior ? (juniorTitle ? 0.2 : seniorTitle ? 1 : 0.7) : (juniorTitle ? 0.6 : 1);
+  if (tooMuch) levelHit = Math.min(levelHit, 0.15);
   let fit = Math.round(100 * (0.5 * titleHit + 0.25 * levelHit + 0.15 * skillHit + 0.1 * modeHit));
   if (levelHit < 0.5) fit = Math.min(fit, 45); // clear level mismatch is never a good fit
-  const why = levelHit < 0.5 ? (junior ? 'Asks for more experience than you have' : 'Looks junior for your experience')
+  const why = tooMuch ? 'Asks for ' + need + '+ years of experience'
+    : levelHit < 0.5 ? (junior ? 'Asks for more experience than you have' : 'Looks junior for your experience')
     : found.length ? 'Mentions ' + found.slice(0, 3).join(', ')
     : titleHit === 1 && levelHit === 1 ? 'Title and level match you' : titleHit === 1 ? 'Title matches what you do' : '';
   return { fit, why };
