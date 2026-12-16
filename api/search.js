@@ -39,10 +39,20 @@ async function fromJSearch(p, city, key) {
     page: '1', num_pages: '1', country: 'in', date_posted: date,
   });
   if (p.mode === 'Remote') q.set('work_from_home', 'true');
-  const d = await getJSON('https://jsearch.p.rapidapi.com/search?' + q, {
-    headers: { 'x-rapidapi-key': key, 'x-rapidapi-host': 'jsearch.p.rapidapi.com' },
-  });
-  return (d.data || []).filter(j => !j.job_country || j.job_country === 'IN').map(j => ({
+  // JSearch has moved its search path between versions, so try the known ones in order.
+  let d, lastErr;
+  for (const path of ['/search', '/search-v2', '/job-search']) {
+    try {
+      d = await getJSON('https://jsearch.p.rapidapi.com' + path + '?' + q, {
+        headers: { 'x-rapidapi-key': key, 'x-rapidapi-host': 'jsearch.p.rapidapi.com' },
+      });
+      break;
+    } catch (e) { lastErr = e; if (!/HTTP 404/.test(String(e.message))) throw e; }
+  }
+  if (!d) throw lastErr;
+  // v5 returns { data: { jobs: [...] } }, older versions { data: [...] }
+  const list = Array.isArray(d.data) ? d.data : (d.data && Array.isArray(d.data.jobs) ? d.data.jobs : []);
+  return list.filter(j => !j.job_country || j.job_country === 'IN').map(j => ({
     title: clean(j.job_title, 120),
     company: clean(j.employer_name, 80),
     location: clean([j.job_city, j.job_state].filter(Boolean).join(', ') || (j.job_is_remote ? 'Remote' : j.job_country), 80),
